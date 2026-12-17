@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Custom Tool & Preview Injector</title>
+    <!-- Tailwind CSSの読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter & Noto Sans JP & Fira Code) -->
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome (アイコン用) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #0f172a; /* Slate 900 */
+            color: #f8fafc;
+        }
+        .code-font {
+            font-family: 'Fira Code', monospace;
+        }
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ヘッダー＆URL入力バー -->
+    <header class="bg-slate-800 border-b border-slate-700 p-4 sticky top-0 z-30 shadow-lg">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center gap-3">
+            <!-- ロゴ・タイトル -->
+            <div class="flex items-center gap-2 text-indigo-400 font-bold text-lg whitespace-nowrap">
+                <i class="fa-solid fa-terminal text-xl"></i>
+                <span>WebTool Injector</span>
+            </div>
+
+            <!-- URL入力フォーム -->
+            <div class="flex-1 w-full flex items-center gap-2">
+                <div class="relative flex-1">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                        <i class="fa-solid fa-globe"></i>
+                    </span>
+                    <input 
+                        type="text" 
+                        id="urlInput" 
+                        placeholder="表示したいサイトのURLを入力 (例: https://example.com または 'demo' でテスト環境)" 
+                        value="demo://sample-site"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition"
+                    >
+                </div>
+                <button 
+                    id="loadUrlBtn" 
+                    class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2.5 px-5 rounded-lg text-sm transition flex items-center gap-2 whitespace-nowrap shadow-md active:scale-95"
+                >
+                    <i class="fa-solid fa-arrow-right-to-bracket"></i>
+                    <span>読込</span>
+                </button>
+            </div>
+
+            <!-- クイックデモ切替ボタン -->
+            <button 
+                id="loadDemoBtn" 
+                title="制限なしでスクリプト注入を試せる内蔵デモページを開きます"
+                class="bg-slate-700 hover:bg-slate-600 text-slate-200 font-medium py-2.5 px-4 rounded-lg text-xs transition flex items-center gap-1.5 whitespace-nowrap border border-slate-600"
+            >
+                <i class="fa-solid fa-flask text-emerald-400"></i>
+                <span>内蔵テストサイト</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- メインコンテンツエリア -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 flex flex-col gap-6">
+
+        <!-- ステータス・通知バナー (alertの代替) -->
+        <div id="statusBanner" class="hidden rounded-lg p-3 text-sm flex items-center justify-between border transition-all">
+            <div class="flex items-center gap-2">
+                <i id="statusIcon" class="fa-solid fa-circle-info"></i>
+                <span id="statusMessage">メッセージ</span>
+            </div>
+            <button onclick="hideStatus()" class="text-current opacity-70 hover:opacity-100 p-1">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <!-- 1. サイト状況プレビュー枠（大きい枠） -->
+        <section class="flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    サイトプレビュー & ツール実行画面
+                </h2>
+                <div class="flex items-center gap-3 text-xs text-slate-400">
+                    <span id="currentModeBadge" class="bg-emerald-950 text-emerald-400 border border-emerald-800 px-2.5 py-0.5 rounded-full">
+                        モード: 内蔵テストサイト (全機能有効)
+                    </span>
+                    <button id="clearInjectedBtn" class="hover:text-rose-400 transition flex items-center gap-1">
+                        <i class="fa-solid fa-rotate-left"></i> 注入ツールをリセット
+                    </button>
+                </div>
+            </div>
+
+            <!-- プレビューコンテナ -->
+            <div class="relative w-full h-[500px] md:h-[580px] bg-white rounded-xl overflow-hidden border-2 border-slate-700 shadow-2xl">
+                <!-- サイト表示用 iframe -->
+                <iframe 
+                    id="siteFrame" 
+                    class="w-full h-full border-0 bg-white"
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                    title="Site Preview"
+                ></iframe>
+
+                <!-- 外部サイト用オーバーレイツールコンテナ（CORS制限時でもUIを表示する枠） -->
+                <div id="externalOverlayContainer" class="hidden absolute bottom-4 right-4 z-20 max-w-sm w-full bg-slate-900/95 backdrop-blur-md text-white p-4 rounded-xl border border-indigo-500/50 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-3">
+                        <span class="text-xs font-bold text-indigo-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-toolbox"></i> 外部サイト用オーバーレイツール
+                        </span>
+                        <button onclick="document.getElementById('externalOverlayContainer').classList.add('hidden')" class="text-slate-400 hover:text-white text-xs">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                    <div id="externalOverlayContent" class="text-sm"></div>
+                </div>
+            </div>
+            
+            <!-- セキュリティ仕様に関する補足ガイド -->
+            <p class="text-xs text-slate-400 flex items-start gap-1.5 mt-1">
+                <i class="fa-solid fa-shield-halved text-indigo-400 mt-0.5"></i>
+                <span>
+                    <strong>技術仕様メモ:</strong> ご自身のサイト（同一ドメイン・ローカル環境）や「内蔵テストサイト」では、記述したHTMLとJSがページ内部に直接組み込まれ、要素の操作や権限変更などを自由に実行できます。セキュリティ保護された外部サイト（Google等）は表示がブロックされる場合があります。
+                </span>
+            </p>
+        </section>
+
+        <!-- 2. HTML & JavaScript 入力セクション -->
+        <section class="bg-slate-800 rounded-xl border border-slate-700 p-4 md:p-6 shadow-xl flex flex-col gap-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700 pb-4">
+                <div>
+                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-code text-indigo-400"></i>
+                        便利ツール作成エディタ (HTML & JavaScript)
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-1">
+                        サイト内に追加したい操作パネル(HTML)と、実行する処理(JavaScript)を入力して「完了（ツールを適用）」を押してください。
+                    </p>
+                </div>
+
+                <!-- プリセット（サンプルコード自動入力） -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs text-slate-400">サンプル読込:</span>
+                    <button type="button" onclick="loadPreset('admin')" class="text-xs bg-slate-700 hover:bg-slate-600 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition">
+                        <i class="fa-solid fa-crown mr-1"></i>管理者パネル化
+                    </button>
+                    <button type="button" onclick="loadPreset('autoFill')" class="text-xs bg-slate-700 hover:bg-slate-600 text-sky-300 px-3 py-1.5 rounded-lg border border-slate-600 transition">
+                        <i class="fa-solid fa-bolt mr-1"></i>フォーム一括操作
+                    </button>
+                    <button type="button" onclick="loadPreset('analyzer')" class="text-xs bg-slate-700 hover:bg-slate-600 text-emerald-300 px-3 py-1.5 rounded-lg border border-slate-600 transition">
+                        <i class="fa-solid fa-magnifying-glass mr-1"></i>ページ構造解析
+                    </button>
+                </div>
+            </div>
+
+            <!-- エディタ2カラムグリッド -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <!-- HTML入力欄 -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <label for="htmlInput" class="text-xs font-semibold uppercase tracking-wider text-orange-400 flex items-center gap-1.5">
+                            <i class="fa-brands fa-html5 text-sm"></i> HTML (画面に追加するUI・ボタンなど)
+                        </label>
+                        <button type="button" onclick="document.getElementById('htmlInput').value = ''" class="text-xs text-slate-400 hover:text-white">クリア</button>
+                    </div>
+                    <textarea 
+                        id="htmlInput" 
+                        rows="8" 
+                        placeholder="例: <div id='my-tool' style='position:fixed; bottom:20px; right:20px; background:#1e293b; color:white; padding:15px; border-radius:10px; z-index:9999;'>&#10;  <button onclick='activateAdmin()'>管理者モード起動</button>&#10;</div>"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-sm text-orange-100 code-font focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 leading-relaxed"
+                    ></textarea>
+                </div>
+
+                <!-- JavaScript入力欄 -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <label for="jsInput" class="text-xs font-semibold uppercase tracking-wider text-yellow-400 flex items-center gap-1.5">
+                            <i class="fa-brands fa-js text-sm"></i> JavaScript (サイト内で動かすプログラム)
+                        </label>
+                        <button type="button" onclick="document.getElementById('jsInput').value = ''" class="text-xs text-slate-400 hover:text-white">クリア</button>
+                    </div>
+                    <textarea 
+                        id="jsInput" 
+                        rows="8" 
+                        placeholder="例: function activateAdmin() {&#10;  document.body.style.border = '4px solid gold';&#10;  console.log('管理者権限を有効化しました');&#10;}"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-sm text-yellow-100 code-font focus:outline-none focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500 leading-relaxed"
+                    ></textarea>
+                </div>
+            </div>
+
+            <!-- 完了・実行ボタンエリア -->
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
+                <div class="text-xs text-slate-400">
+                    ※ 完了ボタンを押すと、上のプレビュー画面内にツールが組み込まれ即時実行されます。
+                </div>
+                <button 
+                    id="applyToolBtn" 
+                    class="w-full sm:w-auto bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3 px-8 rounded-xl text-base shadow-lg shadow-emerald-900/30 transition transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                    <i class="fa-solid fa-check-circle text-lg"></i>
+                    <span>完了（サイトに便利ツールを適用）</span>
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // ==========================================
+        // 状態管理とDOM要素の取得
+        // ==========================================
+        const urlInput = document.getElementById('urlInput');
+        const loadUrlBtn = document.getElementById('loadUrlBtn');
+        const loadDemoBtn = document.getElementById('loadDemoBtn');
+        const siteFrame = document.getElementById('siteFrame');
+        const htmlInput = document.getElementById('htmlInput');
+        const jsInput = document.getElementById('jsInput');
+        const applyToolBtn = document.getElementById('applyToolBtn');
+        const clearInjectedBtn = document.getElementById('clearInjectedBtn');
+        const currentModeBadge = document.getElementById('currentModeBadge');
+        const externalOverlayContainer = document.getElementById('externalOverlayContainer');
+        const externalOverlayContent = document.getElementById('externalOverlayContent');
+
+        let isDemoMode = true;
+
+        // ==========================================
+        // 通知バナー制御関数 (alertの代わり)
+        // ==========================================
+        function showStatus(message, type = 'info') {
+            const banner = document.getElementById('statusBanner');
+            const msgEl = document.getElementById('statusMessage');
+            const iconEl = document.getElementById('statusIcon');
+
+            banner.classList.remove('hidden', 'bg-indigo-950', 'border-indigo-700', 'text-indigo-200', 'bg-emerald-950', 'border-emerald-700', 'text-emerald-200', 'bg-amber-950', 'border-amber-700', 'text-amber-200', 'bg-rose-950', 'border-rose-700', 'text-rose-200');
+
+            if (type === 'success') {
+                banner.classList.add('bg-emerald-950', 'border-emerald-700', 'text-emerald-200');
+                iconEl.className = 'fa-solid fa-circle-check text-emerald-400';
+            } else if (type === 'warning') {
+                banner.classList.add('bg-amber-950', 'border-amber-700', 'text-amber-200');
+                iconEl.className = 'fa-solid fa-triangle-exclamation text-amber-400';
+            } else if (type === 'error') {
+                banner.classList.add('bg-rose-950', 'border-rose-700', 'text-rose-200');
+                iconEl.className = 'fa-solid fa-circle-exclamation text-rose-400';
+            } else {
+                banner.classList.add('bg-indigo-950', 'border-indigo-700', 'text-indigo-200');
+                iconEl.className = 'fa-solid fa-circle-info text-indigo-400';
+            }
+
+            msgEl.textContent = message;
+        }
+
+        function hideStatus() {
+            document.getElementById('statusBanner').classList.add('hidden');
+        }
+
+        // ==========================================
+        // 内蔵テストサイトのHTML生成
+        // ==========================================
+        function getDemoSiteHTML() {
+            return `
+            <!DOCTYPE html>
+            <html lang="ja">
+            <head>
+                <meta charset="UTF-8">
+                <style>
+                    body { font-family: sans-serif; margin: 0; padding: 24px; background: #f8fafc; color: #1e293b; }
+                    .navbar { background: #1e293b; color: white; padding: 16px 24px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+                    .badge { background: #64748b; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: bold; }
+                    .badge.admin { background: #f59e0b; color: #000; }
+                    .card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); border: 1px solid #e2e8f0; margin-bottom: 20px; }
+                    .form-group { margin-bottom: 16px; }
+                    label { display: block; font-size: 13px; font-weight: bold; margin-bottom: 6px; color: #475569; }
+                    input[type="text"], input[type="email"], select { width: 100%; max-width: 400px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+                    .btn { background: #3b82f6; color: white; border: none; padding: 10px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+                    .btn:hover { background: #2563eb; }
+                    .secret-panel { display: none; background: #fffbeb; border: 2px dashed #f59e0b; padding: 16px; border-radius: 12px; margin-top: 20px; }
+                </style>
+            </head>
+            <body>
+                <div class="navbar">
+                    <div>
+                        <strong style="font-size: 18px;">My Sample Web App</strong>
+                        <span style="font-size: 12px; color: #94a3b8; margin-left: 10px;">(テスト用ターゲットサイト)</span>
+                    </div>
+                    <div>
+                        現在の権限: <span id="user-role-badge" class="badge">一般ゲスト</span>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h2 style="margin-top: 0; font-size: 18px;">ユーザー設定・申請フォーム</h2>
+                    <p style="font-size: 13px; color: #64748b;">下のエディタからHTMLとJSを注入して、このページの操作や権限変更を試すことができます。</p>
+                    
+                    <div class="form-group">
+                        <label>ユーザー名</label>
+                        <input type="text" id="target-username" placeholder="未入力">
+                    </div>
+                    <div class="form-group">
+                        <label>メールアドレス</label>
+                        <input type="email" id="target-email" placeholder="guest@example.com">
+                    </div>
+                    <div class="form-group">
+                        <label>アクセスレベル</label>
+                        <select id="target-level">
+                            <option value="guest">レベル1: 閲覧のみ</option>
+                            <option value="editor">レベル2: 編集者</option>
+                            <option value="admin">レベル3: 最高管理者 (Admin)</option>
+                        </select>
+                    </div>
+                    <button class="btn" onclick="document.getElementById('submit-result').textContent = '送信完了しました！ (' + new Date().toLocaleTimeString() + ')'">設定を保存</button>
+                    <p id="submit-result" style="font-size: 13px; color: #10b981; font-weight: bold; margin-top: 10px;"></p>
+                </div>
+
+                <div id="admin-secret-area" class="secret-panel">
+                    <h3 style="margin-top: 0; color: #b45309;">👑 管理者専用コントロールパネル</h3>
+                    <p style="font-size: 13px; margin-bottom: 0;">JavaScriptによってロックが解除されました！全システムデータへのアクセスが可能です。</p>
+                </div>
+            </body>
+            </html>
+            `;
+        }
+
+        // ==========================================
+        // URL読み込み処理
+        // ==========================================
+        function loadSite() {
+            const rawUrl = urlInput.value.trim();
+            externalOverlayContainer.classList.add('hidden');
+
+            if (!rawUrl || rawUrl === 'demo' || rawUrl === 'demo://sample-site') {
+                isDemoMode = true;
+                urlInput.value = 'demo://sample-site';
+                siteFrame.removeAttribute('src');
+                siteFrame.srcdoc = getDemoSiteHTML();
+                
+                currentModeBadge.textContent = 'モード: 内蔵テストサイト (全機能有効)';
+                currentModeBadge.className = 'bg-emerald-950 text-emerald-400 border border-emerald-800 px-2.5 py-0.5 rounded-full';
+                showStatus('内蔵テストサイトを読み込みました。下のHTML/JSエディタから自由にツールを追加できます。', 'success');
+                return;
+            }
+
+            // URL形式の補正
+            let targetUrl = rawUrl;
+            if (!/^https?:\/\//i.test(targetUrl)) {
+                targetUrl = 'https://' + targetUrl;
+                urlInput.value = targetUrl;
+            }
+
+            isDemoMode = false;
+            siteFrame.removeAttribute('srcdoc');
+            siteFrame.src = targetUrl;
+
+            currentModeBadge.textContent = 'モード: 外部URL表示 (' + new URL(targetUrl).hostname + ')';
+            currentModeBadge.className = 'bg-indigo-950 text-indigo-300 border border-indigo-800 px-2.5 py-0.5 rounded-full';
+            
+            showStatus('外部URLを読み込みました。セキュリティ制限のあるサイトは真っ白に表示される場合があります。', 'info');
+        }
+
+        // ==========================================
+        // HTML & JavaScript の注入・実行処理
+        // ==========================================
+        function injectCustomTool() {
+            const customHtml = htmlInput.value.trim();
+            const customJs = jsInput.value.trim();
+
+            if (!customHtml && !customJs) {
+                showStatus('HTMLまたはJavaScriptを入力してから完了ボタンを押してください。', 'warning');
+                return;
+            }
+
+            try {
+                // iframe内のドキュメントにアクセスを試みる（同一オリジンまたはsrcdocの場合成功）
+                const frameDoc = siteFrame.contentDocument || siteFrame.contentWindow.document;
+
+                if (frameDoc && frameDoc.body) {
+                    // 既存の注入コンテナがあれば削除してクリーンにする
+                    const existingWrapper = frameDoc.getElementById('custom-injected-tool-wrapper');
+                    if (existingWrapper) {
+                        existingWrapper.remove();
+                    }
+
+                    // HTMLの注入
+                    if (customHtml) {
+                        const wrapper = frameDoc.createElement('div');
+                        wrapper.id = 'custom-injected-tool-wrapper';
+                        wrapper.innerHTML = customHtml;
+                        frameDoc.body.appendChild(wrapper);
+                    }
+
+                    // JavaScriptの注入と実行
+                    if (customJs) {
+                        const scriptEl = frameDoc.createElement('script');
+                        scriptEl.id = 'custom-injected-script';
+                        scriptEl.textContent = customJs;
+                        frameDoc.body.appendChild(scriptEl);
+                    }
+
+                    showStatus('完了！プレビュー内のサイトにHTMLとJavaScriptを組み込みました。', 'success');
+                } else {
+                    throw new Error('Cross-origin access denied');
+                }
+            } catch (err) {
+                // クロスオリジン（外部ドメイン）制限でiframe内部に直接触れられない場合のフォールバック処理
+                console.warn('Direct iframe injection blocked by browser CORS policy. Using overlay mode.', err);
+                
+                externalOverlayContent.innerHTML = customHtml || '<p class="text-xs text-slate-300">JavaScriptを実行しました（外部サイトのためオーバーレイモードで動作）</p>';
+                externalOverlayContainer.classList.remove('hidden');
+
+                if (customJs) {
+                    try {
+                        // オーバーレイパネル内のスクリプトとして実行
+                        const scriptFunc = new Function(customJs);
+                        scriptFunc();
+                    } catch (jsErr) {
+                        showStatus('JavaScriptエラー: ' + jsErr.message, 'error');
+                        return;
+                    }
+                }
+
+                showStatus('外部サイトのセキュリティ制限により、画面右下の「オーバーレイツール枠」にHTML/JSを展開しました。', 'warning');
+            }
+        }
+
+        // ==========================================
+        // サンプルプリセットの読み込み機能
+        // ==========================================
+        function loadPreset(type) {
+            if (type === 'admin') {
+                htmlInput.value = `<!-- 画面右下に浮かぶ管理者ツールバー -->
+<div style="position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #f8fafc; padding: 16px; border-radius: 12px; border: 2px solid #f59e0b; box-shadow: 0 10px 25px rgba(0,0,0,0.4); z-index: 9999; font-family: sans-serif; width: 260px;">
+  <div style="font-weight: bold; color: #fbbf24; margin-bottom: 8px; font-size: 14px;">⚡ 管理者権限ツール</div>
+  <p style="font-size: 11px; color: #cbd5e1; margin-bottom: 12px;">ワンクリックでページの権限表示と隠しエリアを解放します。</p>
+  <button onclick="grantAdminPower()" style="width: 100%; background: #f59e0b; color: #000; font-weight: bold; border: none; padding: 8px; border-radius: 6px; cursor: pointer;">
+    管理者権限を有効化
+  </button>
+</div>`;
+
+                jsInput.value = `function grantAdminPower() {
+  // バッジを管理者に書き換え
+  const badge = document.getElementById('user-role-badge');
+  if (badge) {
+    badge.textContent = '👑 最高管理者 (ADMIN)';
+    badge.classList.add('admin');
+  }
+  // 隠しパネルを表示
+  const secret = document.getElementById('admin-secret-area');
+  if (secret) {
+    secret.style.display = 'block';
+  }
+  // セレクトボックスをAdminに変更
+  const levelSelect = document.getElementById('target-level');
+  if (levelSelect) {
+    levelSelect.value = 'admin';
+  }
+}`;
+                showStatus('「管理者パネル化」のサンプルコードをセットしました。「完了」を押して適用してください。', 'info');
+            } 
+            else if (type === 'autoFill') {
+                htmlInput.value = `<div style="position: fixed; bottom: 20px; right: 20px; background: #1e293b; color: white; padding: 14px; border-radius: 12px; border: 1px solid #38bdf8; box-shadow: 0 10px 20px rgba(0,0,0,0.3); z-index: 9999;">
+  <button onclick="quickFillAndSubmit()" style="background: #0284c7; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: bold; cursor: pointer;">
+    🚀 フォーム自動入力＆送信
+  </button>
+</div>`;
+
+                jsInput.value = `function quickFillAndSubmit() {
+  const nameInput = document.getElementById('target-username');
+  const emailInput = document.getElementById('target-email');
+  const levelSelect = document.getElementById('target-level');
+  
+  if (nameInput) nameInput.value = 'Admin_Master_01';
+  if (emailInput) emailInput.value = 'admin@my-custom-domain.jp';
+  if (levelSelect) levelSelect.value = 'admin';
+  
+  // 送信ボタンをクリック
+  const btn = document.querySelector('.btn');
+  if (btn) btn.click();
+}`;
+                showStatus('「フォーム一括操作」のサンプルコードをセットしました。「完了」を押して適用してください。', 'info');
+            }
+            else if (type === 'analyzer') {
+                htmlInput.value = `<div id="dom-analyzer-box" style="position: fixed; top: 20px; right: 20px; background: rgba(15, 23, 42, 0.95); color: #34d399; padding: 14px; border-radius: 10px; border: 1px solid #10b981; font-family: monospace; font-size: 12px; z-index: 9999; max-width: 280px;">
+  <strong>📊 ページ要素スキャナー</strong>
+  <div id="scan-output" style="margin-top: 8px; color: #e2e8f0;">解析中...</div>
+</div>`;
+
+                jsInput.value = `(function() {
+  const inputs = document.querySelectorAll('input, select').length;
+  const buttons = document.querySelectorAll('button').length;
+  const out = document.getElementById('scan-output');
+  if (out) {
+    out.innerHTML = '入力欄の数: ' + inputs + '個<br>ボタンの数: ' + buttons + '個<br>タイトル: ' + document.title;
+  }
+})();`;
+                showStatus('「ページ構造解析」のサンプルコードをセットしました。「完了」を押して適用してください。', 'info');
+            }
+        }
+
+        // ==========================================
+        // イベントリスナーの登録
+        // ==========================================
+        loadUrlBtn.addEventListener('click', loadSite);
+        
+        urlInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') loadSite();
+        });
+
+        loadDemoBtn.addEventListener('click', () => {
+            urlInput.value = 'demo://sample-site';
+            loadSite();
+        });
+
+        applyToolBtn.addEventListener('click', injectCustomTool);
+
+        clearInjectedBtn.addEventListener('click', () => {
+            externalOverlayContainer.classList.add('hidden');
+            loadSite();
+            showStatus('サイトの状態を初期状態にリセットしました。', 'info');
+        });
+
+        // 初期起動時にデモサイトとサンプルコードをロード
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSite();
+            loadPreset('admin');
+        });
+    </script>
+</body>
+</html>
